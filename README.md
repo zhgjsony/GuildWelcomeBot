@@ -1,5 +1,5 @@
 
-![Setting](https://i.imgur.com/ufVz6Vh.png) 
+![Setting](https://i.imgur.com/wUtB0pk.jpeg) 
 
 
 
