@@ -10,6 +10,35 @@ local frame = CreateFrame("Frame")
 frame:RegisterEvent("ADDON_LOADED")
 frame:RegisterEvent("CHAT_MSG_SYSTEM")
 
+-- 延迟时间内等待欢迎的新人名单
+local pendingNames = {}
+
+-- 将名单合并为尽量少的欢迎语（单条聊天消息上限 255）
+local function BuildWelcomeMessages(names)
+    local messages, group, current = {}, nil, nil
+    for _, name in ipairs(names) do
+        local candidate = group and (group .. "、" .. name) or name
+        local ok, msg = pcall(string.gsub, GuildWelcomeBotDB.message, "{name}", candidate)
+        if ok and group and #msg > 255 then
+            table.insert(messages, current)
+            candidate = name
+            ok, msg = pcall(string.gsub, GuildWelcomeBotDB.message, "{name}", candidate)
+        end
+        if ok then group, current = candidate, msg end
+    end
+    if current then table.insert(messages, current) end
+    return messages
+end
+
+local function SendPendingWelcome()
+    local names = pendingNames
+    pendingNames = {}
+    if not IsInGuild() or not GuildWelcomeBotDB.enabled then return end
+    for _, msg in ipairs(BuildWelcomeMessages(names)) do
+        C_ChatInfo.SendChatMessage(msg, "GUILD")
+    end
+end
+
 -- 存储新版设置面板生成的分类对象
 local addonSettingsCategory = nil
 
@@ -27,7 +56,8 @@ frame:SetScript("OnEvent", function(self, event, ...)
         end
     elseif event == "CHAT_MSG_SYSTEM" and GuildWelcomeBotDB and GuildWelcomeBotDB.enabled then
         local text = ...
-        if not text or type(text) ~= "string" then return end -- 拦截 12.1 secret string 异常类型
+        if issecretvalue and issecretvalue(text) then return end -- 拦截 12.x secret value，须在任何判断之前
+        if not text or type(text) ~= "string" then return end
 
         -- 获取加入公会的系统文本模版
         local guildJoinTarget = _G["ERR_GUILD_JOIN_S"] or "%s加入了公会。"
@@ -49,22 +79,16 @@ frame:SetScript("OnEvent", function(self, event, ...)
         
         if name then
             local shortName = string.match(name, "([^%-]+)") or name
-            local gsubSuccess, welcomeMsg = pcall(string.gsub, GuildWelcomeBotDB.message, "{name}", shortName)
-            if not gsubSuccess or not welcomeMsg then return end
+            if shortName == UnitName("player") then return end -- 不欢迎自己
 
             local currentDelay = tonumber(GuildWelcomeBotDB.delay) or 3
 
             if IsInGuild() then
-                -- 剥离异步闭包，安全发话
-                C_Timer.After(currentDelay, function()
-                    if IsInGuild() and GuildWelcomeBotDB.enabled then
-                        if C_ChatInfo and C_ChatInfo.SendChatMessage then
-                            C_ChatInfo.SendChatMessage(welcomeMsg, "GUILD")
-                        else
-                            SendChatMessage(welcomeMsg, "GUILD")
-                        end
-                    end
-                end)
+                -- 延迟时间内加入的新人合并欢迎，仅首位新人启动计时器
+                table.insert(pendingNames, shortName)
+                if #pendingNames == 1 then
+                    C_Timer.After(currentDelay, SendPendingWelcome)
+                end
             end
         end
     end
@@ -95,7 +119,13 @@ function frame:InitRightClickMenu()
         rootDescription:CreateButton("邀请入会", function()
             -- 将受保护的安全行为包裹在最外层，降低污染扩散概率
             if IsInGuild() then
-                GuildInvite(name)
+                if CanGuildInvite and not CanGuildInvite() then
+                    if UIErrorsFrame then
+                        UIErrorsFrame:AddMessage("你没有公会邀请权限。", 1.0, 0.1, 0.1, 1.0)
+                    end
+                    return
+                end
+                C_GuildInfo.Invite(name)
                 print("|cFF00FF00[GuildWelcomeBot]|r 正在邀请 " .. name .. " 加入公会...")
             else
                 if UIErrorsFrame then
@@ -132,7 +162,7 @@ function frame:CreateOptionsPanel()
 
     local cbInvite = CreateFrame("CheckButton", nil, panel, "UICheckButtonTemplate")
     cbInvite:SetPoint("TOPLEFT", cb, "BOTTOMLEFT", 0, -10)
-    cbInvite.Text:SetText(" 开启聊天栏右击“邀请入会”功能")
+    cbInvite.Text:SetText(" 开启右键菜单“邀请入会”功能")
     cbInvite:SetScript("OnClick", function(self)
         GuildWelcomeBotDB.enableRightClickInvite = self:GetChecked()
     end)
@@ -224,7 +254,7 @@ function frame:CreateOptionsPanel()
     local versionText = panel:CreateFontString(nil, "ARTWORK", "GameFontNormal")
     versionText:SetPoint("TOPLEFT", authorText, "BOTTOMLEFT", 0, -6)
     
-    local currentVersion = C_AddOns and C_AddOns.GetAddOnMetadata and C_AddOns.GetAddOnMetadata("GuildWelcomeBot", "Version") or "1.3.6"
+    local currentVersion = C_AddOns and C_AddOns.GetAddOnMetadata and C_AddOns.GetAddOnMetadata("GuildWelcomeBot", "Version") or "1.4.3"
     versionText:SetText("版本：" .. currentVersion)
 
     panel:SetScript("OnShow", function()
