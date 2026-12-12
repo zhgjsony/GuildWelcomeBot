@@ -95,7 +95,13 @@ function frame:InitRightClickMenu()
         rootDescription:CreateButton("邀请入会", function()
             -- 将受保护的安全行为包裹在最外层，降低污染扩散概率
             if IsInGuild() then
-                GuildInvite(name)
+                if CanGuildInvite and not CanGuildInvite() then
+                    if UIErrorsFrame then
+                        UIErrorsFrame:AddMessage("你没有公会邀请权限。", 1.0, 0.1, 0.1, 1.0)
+                    end
+                    return
+                end
+                C_GuildInfo.Invite(name)
                 print("|cFF00FF00[GuildWelcomeBot]|r 正在邀请 " .. name .. " 加入公会...")
             else
                 if UIErrorsFrame then
@@ -224,7 +230,7 @@ function frame:CreateOptionsPanel()
     local versionText = panel:CreateFontString(nil, "ARTWORK", "GameFontNormal")
     versionText:SetPoint("TOPLEFT", authorText, "BOTTOMLEFT", 0, -6)
     
-    local currentVersion = C_AddOns and C_AddOns.GetAddOnMetadata and C_AddOns.GetAddOnMetadata("GuildWelcomeBot", "Version") or "1.3.6"
+    local currentVersion = C_AddOns and C_AddOns.GetAddOnMetadata and C_AddOns.GetAddOnMetadata("GuildWelcomeBot", "Version") or "1.4.5"
     versionText:SetText("版本：" .. currentVersion)
 
     panel:SetScript("OnShow", function()
